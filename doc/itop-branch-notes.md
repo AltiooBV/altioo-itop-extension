@@ -7,7 +7,14 @@ a verification date.
 ```
 VERIFIED    iTop 3.2.2 source, paths cited inline
 AS OF       August 2026
-RE-VERIFIED 2026-10-05, against the packaged 3.2.3-2 and 3.3.0: branch status (§1),
+RE-VERIFIED 2026-11-11, against the source tags 3.2.3-3 and 3.3.0-1: branch status (§1),
+            PHP constants (§2), the extension.xml elements read (§5), the harness pin (§8),
+            and every path cited here. 3.3.0-1 changes seven files from 3.3.0, all in setup
+            (the extension map, the wizard's audit step) and their tests: none cited here.
+            2026-11-04, against the packaged 3.2.3-3 and 3.3.0: branch status (§1),
+            PHP constants (§2), the two interfaces removed at 3.3.0 (§6), harness pins (§8),
+            the portal constructors of §12 that changed once, and every path cited here.
+            2026-10-05, against the packaged 3.2.3-2 and 3.3.0: branch status (§1),
             PHP constants (§2), extension.xml elements (§5), extension-point
             deprecations (§6, §7), harness pins (§8), and every path cited here.
             Not re-checked: the wiki statements (§1) and database engines (§3).
@@ -37,8 +44,8 @@ copy a branch or PHP value from here into a claim about this extension.
 
 | Branch | Track | Upstream status |
 |---|---|---|
-| **3.2.x** | **LTS** | current LTS, latest 3.2.3-2 (Apr 2026) |
-| 3.3.x | STS | released, 3.3.0 (archive `iTop-3.3.0-21411.zip`, tag `3.3.0`) |
+| **3.2.x** | **LTS** | current LTS, latest 3.2.3-3 (Oct 2026) |
+| 3.3.x | STS | released, latest 3.3.0-1 (tag `3.3.0-1`, Oct 2026); 3.3.0 was archive `iTop-3.3.0-21411.zip` |
 | 3.1.x | — | unmaintained (last 3.1.3, Apr 2025) |
 | 3.0.x | — | unmaintained (last 3.0.4, Jan 2024) |
 | 2.7.x | — | unmaintained (last 2.7.13, Sep 2025) |
@@ -70,7 +77,7 @@ is a 404. Verified August 2026.
 | iTop | PHP |
 |---|---|
 | 3.2.0–3.2.2 | 8.1 → 8.3 (8.4 known issues) |
-| 3.2.3-1, 3.2.3-2 | 8.1 → 8.4 |
+| 3.2.3-1, 3.2.3-2, 3.2.3-3 | 8.1 → 8.4 |
 | 3.3.x | 8.2 → 8.4 |
 
 **What this extension tests on** is a different statement, and lives in
@@ -265,6 +272,31 @@ Paths confirmed at 3.2.2. Stable across several majors, but confirm on your bran
 | Module settings | `core/metamodel.class.php` |
 | PHP floor/ceiling | `setup/setuputils.class.inc.php` |
 | Security config params | `core/config.class.inc.php` |
+
+---
+
+## 12. Portal internals reused outside the portal's kernel — `itop-extension-guide.md` §3.1
+
+Verified 2026-10-28 by running them on an installed 3.2.3-3, and by reading the 3.2.0, 3.2.1,
+3.2.2 and 3.3.0 sources. Paths relative to `datamodels/2.x/itop-portal-base/portal/src/`. None of
+this is a declared extension point: it is the portal's own code called from somewhere else, so
+re-check every row on each branch targeted.
+
+| What | Status |
+|---|---|
+| `Brick\BrickCollection` constructor | `(ModuleDesign)` on 3.2.0; `(ModuleDesign, TemplatesProviderService)` from 3.2.1 (still on 3.3.0). Keeps only the bricks that are active and whose `<security>` passes for `UserRights::ListProfiles()` |
+| `Service\TemplatesProvider\TemplatesProviderService` | `@since 3.2.1`. Its constructor needs the portal configuration and a Symfony cache pool, and sets the static `AbstractBrick::SetTemplatesProviderService()` that every brick's `LoadFromXml()` uses as soon as its XML overrides a template |
+| `TemplatesRegister::GetProviderTemplatesIds()` | For a provider never registered, its fallback is `['tile', 'page']` — strings — on which it then calls `GetId()`: a fatal for any `ManageBrick` overriding a template if the register is empty. Register each brick class's `RegisterTemplates()` first (3.2.3, 3.3.0) |
+| `Helper\ScopeValidatorHelper`, `Helper\LifecycleValidatorHelper` | Constructor `(ModuleDesign, $sPortalId, $sCachePath = null)` on 3.2.0 to 3.3.0. Compile to fixed global classes `PortalScopesValues` and `PortalLifecycleValues`: one portal per PHP process. A class without a scope makes `GetScopeFilterForProfiles()` return null and `AddScopeToQuery()` leave the query unfiltered |
+| `PortalXmlConfiguration\Forms`, `\Lists` `Process()` | Take a `Symfony\Component\DependencyInjection\Container` and only write the `combodo.portal.instance.conf` parameter: a bare container works (3.2.0 to 3.3.0) |
+| `<fields><field><read_only>` | Stored as `readonly` (`Forms.php`), read as `read_only` (`ObjectFormManager.php`): ignored by the portal, field shown writable (3.2.3, 3.3.0) |
+| `Form\ObjectFormManager::PrepareFields()` | Public from **3.2.2**; absent on 3.2.0 and 3.2.1, where the merge is inlined in `Build()`. Its result is the private `$aFieldsAtts`, with no accessor (3.2.2 to 3.3.0) |
+| A `<twig>` form layout | Rendered before its fields are parsed, by `ObjectFormHandlerHelper::RenderFormFromTwig()`: an `ArrayLoader` environment with `Combodo\iTop\Application\TwigBase\Twig\Extension::GetFilters()` / `GetFunctions()`. The stock ticket form is one (it uses `dict_s`) |
+| Scope and lifecycle cache | The portal kernel compiles under `utils::GetCachePath().'/portals/<id>-<env>/'`; setup clears `data/cache-<env>` with it |
+| `Helper\ContextManipulatorHelper` | Constructor `(ModuleDesign, RouterInterface, BrickCollection, ScopeValidatorHelper)`; the router serves only the deprecated callback URLs. `PrepareObject(['rules' => …, 'sources' => [class => id]], $oObject)` needs only the public `Init(GetNodes('/module_design/action_rules/action_rule'))` and the private `$oScopeValidator`, so an instance can be made with `newInstanceWithoutConstructor()` and those two set. A rule's source must be in `sources` under its exact class, else it has no condition and is refused (N°2555). Retrofits change the source in memory only and are never written (verified 2026-10-30 on 3.2.3-3, read in 3.2.2) |
+| `create_from_this` with a factory method | `ObjectController::CreateFromFactoryAction()` calls the method with the origin object and keeps only `get_class()` of what it returns; the stock one is `\Ticket::CreateFromServiceSubcategory` (itop-full-itil). The portal takes the method name from its URL and checks only `is_callable()`, so code reusing this action should take the name from configuration, never from a request (read in 3.2.2) |
+| Attachments in a portal form | Added to every form but a transition's when `AttachmentPlugIn::IsAttachmentAllowedForObject()` answers true, whether or not the layout names them (`ObjectFormManager::Build()` fallback); listed with `AllowAllData()` by host object (`BsFileUploadFieldRenderer`) (read in 3.2.2) |
+| Picking an external key or a link's remote object | `ObjectController::SearchFromAttributeAction()` searches the target class through its read scope and answers "does not exist" when the class has none: the stock portal declares no scope on `Contact`, so a portal user cannot add one to `contacts_list` there (read in 3.2.2) |
 
 ---
 
